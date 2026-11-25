@@ -13,7 +13,7 @@ Depend on the latest compatible `0.10.x` release:
 dependencies: [
     .package(
         url: "https://github.com/Glutexo/kastan.git",
-        .upToNextMinor(from: "0.10.0")
+        .upToNextMinor(from: "0.10.1")
     ),
 ]
 ```
