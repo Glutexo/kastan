@@ -548,6 +548,47 @@ public protocol TransitConnectionFareProviding: TransitDataSourceDescribing {
     ) async throws -> [TransitConnectionFare]
 }
 
+/// One note published for an entire connection, including the provider's links on specific words.
+public struct TransitConnectionInformation: Hashable, Sendable {
+    public struct Link: Hashable, Sendable {
+        public let label: String
+        public let url: URL
+
+        public init(label: String, url: URL) {
+            self.label = label
+            self.url = url
+        }
+    }
+
+    public let text: String
+    public let links: [Link]
+
+    public init(text: String, links: [Link] = []) {
+        self.text = text
+        self.links = links
+    }
+}
+
+/// Optional details requested for the selected connection as a whole, in provider order.
+public struct TransitConnectionDetail: Equatable, Sendable {
+    public let information: [TransitConnectionInformation]
+    public let fares: [TransitConnectionFare]
+
+    public init(information: [TransitConnectionInformation] = [], fares: [TransitConnectionFare] = []) {
+        self.information = information
+        self.fares = fares
+    }
+}
+
+/// Provides the extra notes and basic fares published for a specific connection.
+public protocol TransitConnectionDetailProviding: TransitConnectionFareProviding {
+    func connectionDetail(
+        for connection: TransitConnection,
+        timetable: TransitTimetable,
+        language: TransitLanguage
+    ) async throws -> TransitConnectionDetail
+}
+
 /// Publishes basic fare information for a segment of a specific dated service.
 public protocol TransitServiceFareProviding: TransitDataSourceDescribing {
     /// The stop indices refer to the loaded service and the date is the civil day at the boarding stop.

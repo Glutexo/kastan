@@ -280,6 +280,9 @@ For a provider conforming to `TransitConnectionFareProviding`, call
 `connectionFares(for:timetable:language:)` with the selected connection and its owning timetable. The result keeps
 sections and their tariff descriptions in itinerary order. IDOS loads these indicative basic fares from the
 connection details behind its permanent link. An empty array indicates that no fare sections were published.
+A provider conforming to `TransitConnectionDetailProviding` can return connection-wide remarks and fares in one
+`connectionDetail(for:timetable:language:)` request. The remarks retain the provider's text and link labels in
+the published order, including carrier contacts and any journey-wide notices.
 A provider conforming to `TransitServiceFareProviding` can also return basic fares for the boarded segment of a
 dated service. Call `serviceFares(for:stopRange:departureDate:language:)` with the indices in the loaded route
 and the civil date at the boarding stop. IDOS prices the direct result for that exact run and pair of stops.

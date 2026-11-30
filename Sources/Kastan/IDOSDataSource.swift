@@ -238,7 +238,7 @@ public extension IDOSClienting {
     }
 }
 
-public struct IDOSDataSource: IDOSClienting, TransitConnectionFareProviding, TransitServiceFareProviding {
+public struct IDOSDataSource: IDOSClienting, TransitConnectionDetailProviding, TransitServiceFareProviding {
     public static let descriptor = TransitDataSourceDescriptor.idos
     public static let serviceTimeZone = TimeZone(identifier: "Europe/Prague")!
     static let userAgent = "kastan/0.1 (+local personal use)"
@@ -852,9 +852,18 @@ public struct IDOSDataSource: IDOSClienting, TransitConnectionFareProviding, Tra
         timetable: TransitTimetable,
         language: TransitLanguage
     ) async throws -> [TransitConnectionFare] {
+        try await connectionDetail(for: connection, timetable: timetable, language: language).fares
+    }
+
+    /// Loads connection-wide remarks and fares together from the exact itinerary's detail response.
+    public func connectionDetail(
+        for connection: TransitConnection,
+        timetable: TransitTimetable,
+        language: TransitLanguage
+    ) async throws -> TransitConnectionDetail {
         try validateOwnership(of: timetable)
         try validateOwnership(of: connection, timetable: timetable)
-        guard let shareURL = connection.shareURL, !shareURL.isEmpty else { return [] }
+        guard let shareURL = connection.shareURL, !shareURL.isEmpty else { return TransitConnectionDetail() }
         guard let url = URL(string: shareURL, relativeTo: baseURL)?.absoluteURL,
               url.scheme?.lowercased() == baseURL.scheme?.lowercased(),
               url.host?.lowercased() == baseURL.host?.lowercased(),
@@ -886,7 +895,7 @@ public struct IDOSDataSource: IDOSClienting, TransitConnectionFareProviding, Tra
         request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Self.formURLEncodedData(form)
         let detail = try await data(for: request, expecting: .javaScript, referer: permalink)
-        return try IDOSConnectionParser.fares(fromDetailResponse: detail)
+        return try IDOSConnectionParser.details(fromDetailResponse: detail, relativeTo: permalink)
     }
 
     /// Searches the exact boarded segment and uses only the basic fare of the selected run.
@@ -4837,8 +4846,8 @@ enum IDOSConnectionParser {
         ]
     }
 
-    /// Reads the fare tables inside connection details, independently of the surrounding fare conditions or ticket offers.
-    static func fares(fromDetailResponse data: Data) throws -> [TransitConnectionFare] {
+    /// Reads the notes and fares published for the whole itinerary in the same detail response.
+    static func details(fromDetailResponse data: Data, relativeTo url: URL) throws -> TransitConnectionDetail {
         let json = try IDOSJSONP.decodePayload(from: data)
         guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any],
               object["hasError"] as? Bool != true,
@@ -4847,12 +4856,37 @@ enum IDOSConnectionParser {
         else {
             throw IDOSError.invalidResponse
         }
+        var seen = Set<TransitConnectionInformation>()
+        let information = RegexSupport.captures(
+            pattern: #"<li\b[^>]*class="[^"]*\bremarks-list__item(?=\s|")[^"]*"[^>]*>(.*?)</li>"#,
+            in: html,
+            options: [.dotMatchesLineSeparators]
+        ).compactMap(\.first).compactMap { item -> TransitConnectionInformation? in
+            let text = HTMLText.clean(item)
+            guard !text.isEmpty else { return nil }
+            let links = RegexSupport.captures(
+                pattern: #"<a\b[^>]*\shref="([^"]+)"[^>]*>(.*?)</a>"#,
+                in: item,
+                options: [.dotMatchesLineSeparators]
+            ).compactMap { match -> TransitConnectionInformation.Link? in
+                let label = HTMLText.clean(match[1])
+                guard !label.isEmpty,
+                      let link = URL(string: HTMLText.decodeEntities(match[0]), relativeTo: url)?.absoluteURL,
+                      let scheme = link.scheme?.lowercased(),
+                      ["http", "https", "mailto", "tel"].contains(scheme)
+                else { return nil }
+                return TransitConnectionInformation.Link(label: label, url: link)
+            }
+            let remark = TransitConnectionInformation(text: text, links: links)
+            return seen.insert(remark).inserted ? remark : nil
+        }
+
         let items = RegexSupport.captures(
             pattern: #"<li\b[^>]*class="[^"]*\bresult-connection-fare__item(?=\s|")[^"]*"[^>]*>(.*?)</li>"#,
             in: html,
             options: [.dotMatchesLineSeparators]
         ).compactMap(\.first)
-        return items.compactMap { item in
+        let fares = items.compactMap { item -> TransitConnectionFare? in
             let cells = RegexSupport.captures(
                 pattern: #"<td\b[^>]*>(.*?)</td>"#,
                 in: item,
@@ -4862,6 +4896,7 @@ enum IDOSConnectionParser {
             let tariffs = cells.dropFirst().filter { !$0.isEmpty }
             return tariffs.isEmpty ? nil : TransitConnectionFare(section: section, tariffs: tariffs)
         }
+        return TransitConnectionDetail(information: information, fares: fares)
     }
 
     private static func connectionResult(from html: String) -> [String: Any]? {

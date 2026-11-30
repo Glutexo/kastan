@@ -32,7 +32,11 @@ final class IDOSLiveTests: XCTestCase {
         )
         let page = try await source.findConnectionsPage(request: request, language: .czech)
         let connection = try XCTUnwrap(page.connections.first)
-        let fares = try await source.connectionFares(for: connection, timetable: timetable, language: .czech)
+        let details = try await source.connectionDetail(for: connection, timetable: timetable, language: .czech)
+        let fares = details.fares
+        let carriers = details.information.filter { $0.text.contains("Transdev Slezsko") }
+        XCTAssertEqual(carriers.count, 1)
+        XCTAssertTrue(carriers.first?.links.contains { $0.label.contains("Transdev") } == true)
         XCTAssertFalse(fares.isEmpty)
         XCTAssertTrue(fares.first?.section.contains("Na Veselé") == true)
         XCTAssertTrue(fares.last?.section.contains("Ostravská") == true)

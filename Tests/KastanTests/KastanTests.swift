@@ -4220,7 +4220,8 @@ private func temporaryAliasFile() -> StopAliasFile {
     """
     let json = try JSONSerialization.data(withJSONObject: ["content": html])
     let response = Data("idosCallback(".utf8) + json + Data(");".utf8)
-    #expect(try IDOSConnectionParser.fares(fromDetailResponse: response) == [
+    let url = try #require(URL(string: "https://idos.cz/frydekmistek/spojeni/prehled/"))
+    #expect(try IDOSConnectionParser.details(fromDetailResponse: response, relativeTo: url).fares == [
         TransitConnectionFare(
             section: "Frýdek,Na Veselé > Frýdek,žel.st.",
             tariffs: ["20 Kč, Tarif MHD Frýdek-Místek (hotovost nebo platební karta)"]
@@ -4230,12 +4231,46 @@ private func temporaryAliasFile() -> StopAliasFile {
             tariffs: ["20 Kč, Tarif MHD Frýdek-Místek", "60 Kč, Denní jízdenka"]
         ),
     ])
-    #expect(try IDOSConnectionParser.fares(fromDetailResponse: Data(
+    #expect(try IDOSConnectionParser.details(fromDetailResponse: Data(
         #"idosCallback({"content":"<div>Service information only</div>","hasError":false});"#.utf8
-    )).isEmpty)
+    ), relativeTo: url) == TransitConnectionDetail())
     #expect(throws: IDOSError.self) {
-        try IDOSConnectionParser.fares(fromDetailResponse: Data(
+        try IDOSConnectionParser.details(fromDetailResponse: Data(
             #"idosCallback({"content":null,"error":"Connection expired","hasError":true});"#.utf8
-        ))
+        ), relativeTo: url)
     }
+}
+
+
+@Test func connectionDetailsRetainSharedRemarksAndTheirClickableLabels() throws {
+    let operatorInformation = """
+    <li class="remarks-list__item">
+      <img title="Dopravce" class="remarks-list__bullet" />
+      <a href="http://www.slezsko.transdev.cz">Transdev Slezsko a.s.</a>; Fr&#253;dek-M&#237;stek; 602 554 902
+    </li>
+    """
+    let html = """
+    <ul class="remarks-list">
+      \(operatorInformation)
+      <li class="remarks-list__item">Výluka: <a href="/upozorneni/?a=1&amp;b=2">podrobnosti</a> a <a href="javascript:;">trasa</a></li>
+      \(operatorInformation)
+    </ul>
+    <p title="Platí jen pro jeden spoj">Nezobrazovat jako poznámku o spojení.</p>
+    """
+    let url = try #require(URL(string: "https://idos.cz/frydekmistek/spojeni/prehled/"))
+    let payload = try JSONSerialization.data(withJSONObject: ["content": html])
+    let detail = try IDOSConnectionParser.details(
+        fromDetailResponse: Data("idosCallback(".utf8) + payload + Data(");".utf8),
+        relativeTo: url
+    )
+    #expect(detail.fares.isEmpty)
+    #expect(detail.information.map(\.text) == [
+        "Transdev Slezsko a.s.; Frýdek-Místek; 602 554 902",
+        "Výluka: podrobnosti a trasa",
+    ])
+    #expect(detail.information.map(\.links).map { $0.map(\.label) } == [["Transdev Slezsko a.s."], ["podrobnosti"]])
+    #expect(detail.information.flatMap(\.links).map { $0.url.absoluteString } == [
+        "http://www.slezsko.transdev.cz",
+        "https://idos.cz/upozorneni/?a=1&b=2",
+    ])
 }
