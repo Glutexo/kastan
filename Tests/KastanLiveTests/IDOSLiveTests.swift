@@ -19,6 +19,29 @@ final class IDOSLiveTests: XCTestCase {
         )
     }
 
+    func testConnectionFaresFollowThePermanentItinerary() async throws {
+        let source = IDOSDataSource()
+        let timetable = try source.resolveTimetable("frydekmistek")
+        let request = TransitConnectionRequest(
+            timetable: timetable,
+            from: "Frýdek,Na Veselé",
+            to: "Místek,Ostravská",
+            serviceDate: try tomorrowServiceDate(),
+            serviceTime: TransitTime(hour: 13, minute: 38),
+            resultLimit: 3
+        )
+        let page = try await source.findConnectionsPage(request: request, language: .czech)
+        let connection = try XCTUnwrap(page.connections.first)
+        let fares = try await source.connectionFares(for: connection, timetable: timetable, language: .czech)
+        XCTAssertFalse(fares.isEmpty)
+        XCTAssertTrue(fares.first?.section.contains("Na Veselé") == true)
+        XCTAssertTrue(fares.last?.section.contains("Ostravská") == true)
+        XCTAssertTrue(fares.allSatisfy { !$0.tariffs.isEmpty })
+
+        let englishFares = try await source.connectionFares(for: connection, timetable: timetable, language: .english)
+        XCTAssertEqual(englishFares.map(\.section), fares.map(\.section))
+    }
+
     func testTimetableValidityContract() async throws {
         let client = IDOSDataSource()
         let timetable = try client.resolveTimetable("vlaky")

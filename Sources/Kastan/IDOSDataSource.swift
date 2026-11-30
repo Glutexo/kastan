@@ -238,7 +238,7 @@ public extension IDOSClienting {
     }
 }
 
-public struct IDOSDataSource: IDOSClienting {
+public struct IDOSDataSource: IDOSClienting, TransitConnectionFareProviding {
     public static let descriptor = TransitDataSourceDescriptor.idos
     public static let serviceTimeZone = TimeZone(identifier: "Europe/Prague")!
     static let userAgent = "kastan/0.1 (+local personal use)"
@@ -844,6 +844,49 @@ public struct IDOSDataSource: IDOSClienting {
         }
 
         return TransitConnectionPage(connections: connections, pagingContext: updatedPaging)
+    }
+
+    /// Loads the published basic fares for the exact itinerary behind the connection's permanent link.
+    public func connectionFares(
+        for connection: TransitConnection,
+        timetable: TransitTimetable,
+        language: TransitLanguage
+    ) async throws -> [TransitConnectionFare] {
+        try validateOwnership(of: timetable)
+        try validateOwnership(of: connection, timetable: timetable)
+        guard let shareURL = connection.shareURL, !shareURL.isEmpty else { return [] }
+        guard let url = URL(string: shareURL, relativeTo: baseURL)?.absoluteURL,
+              url.scheme?.lowercased() == baseURL.scheme?.lowercased(),
+              url.host?.lowercased() == baseURL.host?.lowercased(),
+              url.port == baseURL.port,
+              var link = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              link.path.hasSuffix("/spojeni/prehled/"),
+              link.queryItems?.contains(where: { $0.name == "p" && $0.value?.isEmpty == false }) == true
+        else {
+            throw IDOSError.invalidURL
+        }
+
+        let unprefixedPath = link.percentEncodedPath.hasPrefix("/en/")
+            ? String(link.percentEncodedPath.dropFirst(3)) : link.percentEncodedPath
+        link.percentEncodedPath = (language == .english ? "/en" : "") + unprefixedPath
+        let permalink = try link.requiredURL
+        let result = try await data(from: permalink, expecting: .html)
+        guard let html = String(data: result, encoding: .utf8),
+              let form = IDOSConnectionParser.fareDetailForm(in: html)
+        else {
+            throw IDOSError.invalidResponse
+        }
+
+        var endpoint = link
+        endpoint.percentEncodedPath = String(link.percentEncodedPath.dropLast("spojeni/prehled/".count)) + "Ajax/ConnMoreResult"
+        endpoint.queryItems = [URLQueryItem(name: "callback", value: "idosCallback")]
+        endpoint.fragment = nil
+        var request = URLRequest(url: try endpoint.requiredURL)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Self.formURLEncodedData(form)
+        let detail = try await data(for: request, expecting: .javaScript, referer: permalink)
+        return try IDOSConnectionParser.fares(fromDetailResponse: detail)
     }
 
     /// Loads the wording and attachment names IDOS will use for one connection email.
@@ -4725,6 +4768,61 @@ enum IDOSConnectionParser {
         }
 
         return models
+    }
+
+    /// Uses the fresh result of a permanent link, whose current ID can differ from the original search ID.
+    static func fareDetailForm(in html: String) -> [URLQueryItem]? {
+        guard let result = connectionResult(from: html),
+              let handle = integer(result["handle"]),
+              let connections = result["connData"] as? [[String: Any]],
+              connections.count == 1,
+              let connection = connections.first,
+              let id = connectionID(from: connection),
+              let search = result["searchItem"] as? [String: Any],
+              let combination = search["sCombId"] as? String,
+              let query = search["oConn"] as? [String: Any],
+              let input = query["oUserInput"] as? [String: Any],
+              let date = input["dtSearchDate"] as? String
+        else {
+            return nil
+        }
+        return [
+            URLQueryItem(name: "handle", value: String(handle)),
+            URLQueryItem(name: "connId", value: id),
+            URLQueryItem(name: "absCombId", value: combination),
+            URLQueryItem(name: "searchDate", value: date),
+            URLQueryItem(name: "isSelected", value: "false"),
+            URLQueryItem(name: "isMc", value: "false"),
+            URLQueryItem(name: "from", value: (input["oFrom"] as? [String: Any]).flatMap(placeName)),
+            URLQueryItem(name: "to", value: (input["oTo"] as? [String: Any]).flatMap(placeName)),
+        ]
+    }
+
+    /// Reads the fare tables inside connection details, independently of the surrounding fare conditions or ticket offers.
+    static func fares(fromDetailResponse data: Data) throws -> [TransitConnectionFare] {
+        let json = try IDOSJSONP.decodePayload(from: data)
+        guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any],
+              object["hasError"] as? Bool != true,
+              (object["error"] as? String)?.isEmpty != false,
+              let html = object["content"] as? String, !html.isEmpty
+        else {
+            throw IDOSError.invalidResponse
+        }
+        let items = RegexSupport.captures(
+            pattern: #"<li\b[^>]*class="[^"]*\bresult-connection-fare__item(?=\s|")[^"]*"[^>]*>(.*?)</li>"#,
+            in: html,
+            options: [.dotMatchesLineSeparators]
+        ).compactMap(\.first)
+        return items.compactMap { item in
+            let cells = RegexSupport.captures(
+                pattern: #"<td\b[^>]*>(.*?)</td>"#,
+                in: item,
+                options: [.dotMatchesLineSeparators]
+            ).compactMap(\.first).map(HTMLText.clean)
+            guard let section = cells.first, !section.isEmpty else { return nil }
+            let tariffs = cells.dropFirst().filter { !$0.isEmpty }
+            return tariffs.isEmpty ? nil : TransitConnectionFare(section: section, tariffs: tariffs)
+        }
     }
 
     private static func connectionResult(from html: String) -> [String: Any]? {

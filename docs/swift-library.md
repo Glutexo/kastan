@@ -276,6 +276,11 @@ The language-aware `findConnectionsPage(request:language:)` and
 retain that language while loading adjacent pages. The overloads without a language keep their historical English
 default, and custom `IDOSClienting` implementations remain compatible through the default protocol adapters.
 
+For a provider conforming to `TransitConnectionFareProviding`, call
+`connectionFares(for:timetable:language:)` with the selected connection and its owning timetable. The result keeps
+sections and their tariff descriptions in itinerary order. IDOS loads these indicative basic fares from the
+connection details behind its permanent link. An empty array indicates that no fare sections were published.
+
 `TransitServiceDetail.stops` retains each published arrival time, departure time, and distance independently.
 Stops that publish only a departure, as urban timetables often do, keep that time available in route displays and
 when resolving a calendar or PDF export.

@@ -527,6 +527,27 @@ public protocol TransitConnectionSearching: TransitDataSourceDescribing {
     ) async throws -> TransitConnectionPage
 }
 
+/// One itinerary section and the basic fares published for it by its data source.
+public struct TransitConnectionFare: Equatable, Sendable {
+    public let section: String
+    public let tariffs: [String]
+
+    public init(section: String, tariffs: [String]) {
+        self.section = section
+        self.tariffs = tariffs
+    }
+}
+
+/// Looks up optional basic fare information for a specific connection.
+public protocol TransitConnectionFareProviding: TransitDataSourceDescribing {
+    /// Returns the provider's fare sections in itinerary order, or an empty array when none are published.
+    func connectionFares(
+        for connection: TransitConnection,
+        timetable: TransitTimetable,
+        language: TransitLanguage
+    ) async throws -> [TransitConnectionFare]
+}
+
 /// Searches station boards and optionally extends a result through provider-owned continuation state.
 public protocol TransitDepartureBoardProviding: TransitDataSourceDescribing {
     func findDepartures(request: TransitDeparturesRequest) async throws -> [TransitDeparture]

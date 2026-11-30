@@ -4179,3 +4179,63 @@ private func temporaryAliasFile() -> StopAliasFile {
         .appendingPathComponent("kastan-tests-\(UUID().uuidString)")
         .appendingPathComponent("aliases.json"))
 }
+
+
+@Test func connectionFareDetailUsesTheCurrentIDOfThePermanentLink() throws {
+    let html = """
+    <script>var connResult = new Conn.ConnResult(params, null, {
+      "handle":22,"connData":[{"connId":81}],"searchItem":{"sCombId":"FMCz","oConn":{"oUserInput":{
+        "dtSearchDate":"2026-11-30T13:38:00","oFrom":{"sName":"Frýdek,Na Veselé"},"oTo":{"sName":"Místek,Ostravská"}
+      }}}
+    });</script>
+    """
+    let fields = try #require(IDOSConnectionParser.fareDetailForm(in: html))
+    #expect(Dictionary(uniqueKeysWithValues: fields.map { ($0.name, $0.value ?? "") }) == [
+        "handle": "22", "connId": "81", "absCombId": "FMCz", "searchDate": "2026-11-30T13:38:00",
+        "from": "Frýdek,Na Veselé", "to": "Místek,Ostravská", "isSelected": "false", "isMc": "false",
+    ])
+    #expect(IDOSConnectionParser.fareDetailForm(in: html.replacingOccurrences(
+        of: #"{"connId":81}"#, with: #"{"connId":81},{"connId":82}"#
+    )) == nil)
+}
+
+@Test func connectionFareDetailsKeepSectionsAndTheirOwnTariffsInOrder() throws {
+    let html = """
+    <p>Service information mentioning a different tariff</p>
+    <ul style="display: none">
+      <li class="result-connection-fare__item result-connection-fare__item--margin-bottom">
+        <table><tbody>
+          <tr><th>Úsek:</th><td>Fr&#253;dek,Na Vesel&#233; &gt; Frýdek,žel.st.</td></tr>
+          <tr><th>Tarif:</th><td>20 Kč, Tarif MHD Frýdek-Místek (hotovost nebo platebn&#237; karta)</td></tr>
+        </tbody></table>
+      </li>
+      <li class="result-connection-fare__item">
+        <table><tbody>
+          <tr><th>Úsek:</th><td>Frýdek,žel.st. &gt; Místek,Ostravská</td></tr>
+          <tr><th>Tarif:</th><td><strong>20 Kč</strong>, Tarif MHD Frýdek-Místek</td></tr>
+          <tr><th>Tarif:</th><td>60 Kč, Denní jízdenka</td></tr>
+        </tbody></table>
+      </li>
+    </ul>
+    """
+    let json = try JSONSerialization.data(withJSONObject: ["content": html])
+    let response = Data("idosCallback(".utf8) + json + Data(");".utf8)
+    #expect(try IDOSConnectionParser.fares(fromDetailResponse: response) == [
+        TransitConnectionFare(
+            section: "Frýdek,Na Veselé > Frýdek,žel.st.",
+            tariffs: ["20 Kč, Tarif MHD Frýdek-Místek (hotovost nebo platební karta)"]
+        ),
+        TransitConnectionFare(
+            section: "Frýdek,žel.st. > Místek,Ostravská",
+            tariffs: ["20 Kč, Tarif MHD Frýdek-Místek", "60 Kč, Denní jízdenka"]
+        ),
+    ])
+    #expect(try IDOSConnectionParser.fares(fromDetailResponse: Data(
+        #"idosCallback({"content":"<div>Service information only</div>","hasError":false});"#.utf8
+    )).isEmpty)
+    #expect(throws: IDOSError.self) {
+        try IDOSConnectionParser.fares(fromDetailResponse: Data(
+            #"idosCallback({"content":null,"error":"Connection expired","hasError":true});"#.utf8
+        ))
+    }
+}
