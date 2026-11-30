@@ -42,6 +42,47 @@ final class IDOSLiveTests: XCTestCase {
         XCTAssertEqual(englishFares.map(\.section), fares.map(\.section))
     }
 
+    func testServiceFareMatchesTheBoardedPartOfTheSelectedBus() async throws {
+        let client = IDOSDataSource()
+        let timetable = try client.resolveTimetable("odis")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = IDOSDataSource.serviceTimeZone
+        let weekday = try XCTUnwrap((1...7).compactMap {
+            calendar.date(byAdding: .day, value: $0, to: Date())
+        }.first { (2...6).contains(calendar.component(.weekday, from: $0)) })
+        let date = TransitDate(weekday, calendar: calendar)
+        let from = "Ostrava,Hrabůvka,Benzina"
+        let to = "Rožnov p.Radh.,,aut.st."
+        let page = try await client.findConnectionsPage(
+            request: TransitConnectionRequest(
+                timetable: timetable,
+                from: from,
+                to: to,
+                serviceDate: date,
+                serviceTime: TransitTime(hour: 14, minute: 2),
+                onlyDirect: true
+            ),
+            language: .czech
+        )
+        let leg = try XCTUnwrap(page.connections.flatMap(\.legs).first {
+            $0.name.contains("985")
+        })
+        let id = try XCTUnwrap(leg.id)
+        let service = try await client.serviceDetail(id: id, timetable: timetable, language: .czech)
+        let start = try XCTUnwrap(service.stops.firstIndex { $0.name == from })
+        let end = try XCTUnwrap(service.stops.lastIndex { $0.name == to })
+        let fares = try await client.serviceFares(
+            for: service,
+            stopRange: start...end,
+            departureDate: date,
+            language: .czech
+        )
+        XCTAssertFalse(fares.isEmpty)
+        XCTAssertTrue(fares.first?.section.hasPrefix(from) == true)
+        XCTAssertTrue(fares.last?.section.hasSuffix(to) == true)
+        XCTAssertTrue(fares.flatMap(\.tariffs).contains { $0.contains("Tarif ODIS") })
+    }
+
     func testTimetableValidityContract() async throws {
         let client = IDOSDataSource()
         let timetable = try client.resolveTimetable("vlaky")

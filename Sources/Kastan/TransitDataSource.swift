@@ -548,6 +548,17 @@ public protocol TransitConnectionFareProviding: TransitDataSourceDescribing {
     ) async throws -> [TransitConnectionFare]
 }
 
+/// Publishes basic fare information for a segment of a specific dated service.
+public protocol TransitServiceFareProviding: TransitDataSourceDescribing {
+    /// The stop indices refer to the loaded service and the date is the civil day at the boarding stop.
+    func serviceFares(
+        for service: TransitServiceDetail,
+        stopRange: ClosedRange<Int>,
+        departureDate: TransitDate,
+        language: TransitLanguage
+    ) async throws -> [TransitConnectionFare]
+}
+
 /// Searches station boards and optionally extends a result through provider-owned continuation state.
 public protocol TransitDepartureBoardProviding: TransitDataSourceDescribing {
     func findDepartures(request: TransitDeparturesRequest) async throws -> [TransitDeparture]

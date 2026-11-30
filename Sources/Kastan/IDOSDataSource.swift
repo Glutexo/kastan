@@ -238,7 +238,7 @@ public extension IDOSClienting {
     }
 }
 
-public struct IDOSDataSource: IDOSClienting, TransitConnectionFareProviding {
+public struct IDOSDataSource: IDOSClienting, TransitConnectionFareProviding, TransitServiceFareProviding {
     public static let descriptor = TransitDataSourceDescriptor.idos
     public static let serviceTimeZone = TimeZone(identifier: "Europe/Prague")!
     static let userAgent = "kastan/0.1 (+local personal use)"
@@ -887,6 +887,45 @@ public struct IDOSDataSource: IDOSClienting, TransitConnectionFareProviding {
         request.httpBody = Self.formURLEncodedData(form)
         let detail = try await data(for: request, expecting: .javaScript, referer: permalink)
         return try IDOSConnectionParser.fares(fromDetailResponse: detail)
+    }
+
+    /// Searches the exact boarded segment and uses only the basic fare of the selected run.
+    public func serviceFares(
+        for service: TransitServiceDetail,
+        stopRange: ClosedRange<Int>,
+        departureDate: TransitDate,
+        language: TransitLanguage
+    ) async throws -> [TransitConnectionFare] {
+        try validateOwnership(of: service.timetable)
+        guard service.stops.indices.contains(stopRange.lowerBound),
+              service.stops.indices.contains(stopRange.upperBound),
+              stopRange.lowerBound < stopRange.upperBound,
+              let time = service.stops[stopRange.lowerBound].departureTime?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !time.isEmpty
+        else { return [] }
+
+        let reference = try IDOSServiceReference(id: service.id, fallbackTimetable: service.timetable)
+        let request = TransitConnectionRequest(
+            timetable: service.timetable,
+            from: service.stops[stopRange.lowerBound].name,
+            to: service.stops[stopRange.upperBound].name,
+            time: time,
+            serviceDate: departureDate,
+            onlyDirect: true
+        )
+        let page = try await findConnectionsPage(request: request, language: language)
+        guard let connection = page.connections.first(where: { connection in
+            guard connection.legs.count == 1,
+                  let leg = connection.legs.first, leg.departureTime == time,
+                  let id = leg.id,
+                  let candidate = try? IDOSServiceReference(id: id, fallbackTimetable: service.timetable)
+            else { return false }
+            return reference.matchesRun(
+                candidate, year: departureDate.year, month: departureDate.month, day: departureDate.day
+            )
+        }) else { return [] }
+
+        return try await connectionFares(for: connection, timetable: service.timetable, language: language)
     }
 
     /// Loads the wording and attachment names IDOS will use for one connection email.
@@ -6018,6 +6057,15 @@ struct IDOSServiceReference {
         self.minute = minute
     }
 
+    func matchesRun(_ candidate: IDOSServiceReference, year: Int, month: Int, day: Int) -> Bool {
+        candidate.timetable.identifier == timetable.identifier &&
+            candidate.timetableIndex == timetableIndex &&
+            candidate.trainID == trainID &&
+            candidate.year == year &&
+            candidate.month == month &&
+            candidate.day == day
+    }
+
     var formItems: [URLQueryItem] {
         [
             URLQueryItem(name: "ttIndex", value: String(timetableIndex)),
@@ -6107,12 +6155,7 @@ struct IDOSServiceExportConnectionSearch {
                     else {
                         return false
                     }
-                    return candidate.timetable.identifier == reference.timetable.identifier &&
-                        candidate.timetableIndex == reference.timetableIndex &&
-                        candidate.trainID == reference.trainID &&
-                        candidate.year == year &&
-                        candidate.month == month &&
-                        candidate.day == day
+                    return reference.matchesRun(candidate, year: year, month: month, day: day)
                 }
         }
     }
