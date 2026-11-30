@@ -5071,15 +5071,31 @@ enum IDOSConnectionParser {
                 in: heading
             ).map(HTMLText.decodeEntities) ?? ""
 
+            let specifications = IDOSServiceInformationHTMLParser.parseSpecifications(in: lineBlock)
+            let restrictions = trafficRestrictions(in: lineBlock).filter { !specifications.contains($0) }
             return (
                 name: name,
                 color: HTMLStyle.color(from: heading),
                 transportMode: TransitTransportMode.infer(from: "\(title) \(name)"),
                 carrier: carrier(in: lineBlock),
                 delay: delay(in: lineBlock),
-                serviceInformation: IDOSServiceInformationHTMLParser.parseSpecifications(in: lineBlock)
+                serviceInformation: specifications + restrictions
             )
         }
+    }
+
+    /// Reads the itinerary warning links published beside the stops of this leg.
+    private static func trafficRestrictions(in html: String) -> [TransitServiceInformation] {
+        let labels = RegexSupport.captures(
+            pattern: #"<a\b[^>]*\bclass="(?:[^"]*\s)?ico-warning(?:\s[^"]*)?"[^>]*>(.*?)</a>"#,
+            in: html,
+            options: [.dotMatchesLineSeparators]
+        ).compactMap { $0.first.map(HTMLText.clean).flatMap(nonEmpty) }
+
+        var seen = Set<String>()
+        return labels.filter { seen.insert($0).inserted }
+            .map { TransitServiceInformation(text: $0) }
+            .filter { $0.category == .trafficRestriction }
     }
 
     private static func headingBlocks(in block: String) -> [String] {

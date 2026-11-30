@@ -2958,6 +2958,43 @@ func IDOSCanIncludeAndExcludeEachAdditionalCityMode(mode: TransitConnectionTrans
     #expect(connections.first?.summaryLine(number: 1).contains("\u{001B}[38;2;255;0;0mR9") == true)
 }
 
+@Test(arguments: ["Omezen&#237; provozu", "Traffic restrictions"])
+func connectionParserKeepsTrafficRestrictionsOnTheirLeg(label: String) throws {
+    let html = """
+    <div id="connectionBox-1" class="box connection">
+      <p class="reset total">Overall time <strong>1 h 32 min</strong></p>
+      <div class="line-item">
+        <h3 title="local train"><span>S2</span></h3>
+        <p class="reset time">15:59</p><p class="station"><strong class="name">Bohumín</strong></p>
+        <p class="reset time">16:20</p><p class="station"><strong class="name">Ostrava-Svinov</strong></p>
+      </div>
+      <div class="line-item">
+        <h3 title="local train"><span>S4 (Os 3008)</span></h3>
+        <p class="specs"><span title="alternate bus service">&#122;</span></p>
+        <ul class="reset stations last">
+          <li class="item active">
+            <p class="reset time">17:08</p><p class="station"><strong class="name">Ostrava-Svinov</strong></p>
+            <ul class="reset info info-warning">
+              <li class="int-message">
+                <a href="javascript: connResult.showDetail(1);" class="ico-warning">\(label)</a>
+              </li>
+            </ul>
+          </li>
+          <li class="item active last">
+            <p class="reset time">17:31</p><p class="station"><strong class="name">Mošnov,Ostrava Airport</strong></p>
+          </li>
+        </ul>
+      </div>
+      <div class="connection-expand"></div>
+    </div>
+    """
+    let connection = try #require(IDOSConnectionParser.parse(html: html).first)
+
+    #expect(connection.legs.map(\.name) == ["S2", "S4 (Os 3008)"])
+    #expect(connection.legs.map { $0.serviceInformation.map(\.category) } == [[], [.replacementBus, .trafficRestriction]])
+    #expect(connection.legs.last?.serviceInformation.last?.text == label.replacingOccurrences(of: "&#237;", with: "í"))
+}
+
 @Test func connectionParserBuildsCalendarModelFromResultHtml() throws {
     let html = """
     <div id="connectionBox-396829589" class="box connection" data-share-url="https://idos.cz/en/vlaky/spojeni/prehled/?p=abc">
