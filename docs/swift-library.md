@@ -292,6 +292,7 @@ Stops that publish only a departure, as urban timetables often do, keep that tim
 when resolving a calendar or PDF export.
 
 `TransitServiceDetail.information` preserves every original IDOS information line as a writable compatibility view.
+If IDOS lists replacement bus service in the route header alone, that notice is retained as well.
 Its canonical `serviceInformation` storage adds a `TransitServiceInformation.Category` and the same semantic symbol
 used by Kaštan's human-readable interfaces without replacing that text. Structured providers can supply exact
 categories with `TransitServiceInformation(text:category:)` without imitating IDOS wording; encoded details retain

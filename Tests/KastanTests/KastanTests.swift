@@ -3442,6 +3442,39 @@ func IDOSCanIncludeAndExcludeEachAdditionalCityMode(mode: TransitConnectionTrans
     #expect(search.request.time == "10:00")
 }
 
+@Test(arguments: [true, false])
+func serviceDetailReadsReplacementBusFromItsHeaderWhenAFullRemarkIsMissing(hasRemark: Bool) throws {
+    let remark = "Náhradní autobusová doprava (Studénka > Mošnov,Ostrava Airport)"
+    let remarks = hasRemark ? """
+    <ul class="reset messages">
+      <li class="remarks-list__item">\(remark)</li>
+    </ul>
+    <ul class="reset line-share"></ul>
+    """ : ""
+    let html = """
+    <h1 title="local train"><span>S4 (Os 3008)</span></h1>
+    <p class="specs">
+      <span class="fixed-codes-red"><span class="wwwtt fcext" title="alternate bus service">&#122;</span></span>
+      <span title="carriage with a wireless internet connection">&#186;</span>
+    </p>
+    <ul class="reset line-itinerary">
+      <li class="item inactive" title="Replacement bus service"><strong class="name">Studénka</strong></li>
+      <li class="item inactive" title="Replacement bus service"><strong class="name">Mošnov,Ostrava Airport</strong></li>
+    </ul>
+    \(remarks)
+    """
+    let detail = try #require(IDOSServiceDetailParser.parse(
+        html: html,
+        id: "vlaky:0-73230-30.11.2026 16:19:00",
+        language: .english
+    ))
+
+    #expect(detail.transportMode == .train)
+    #expect(detail.serviceInformation.map(\.category) == [.replacementBus])
+    #expect(detail.information == [hasRemark ? remark : "alternate bus service"])
+    #expect(detail.stops.map(\.notes) == [["Replacement bus service"], ["Replacement bus service"]])
+}
+
 @Test func serviceDetailKeepsOnlyTheRequestedVariantOfBilingualCarrierInformation() throws {
     let html = """
     <div id="train-detail-151">

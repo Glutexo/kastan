@@ -4515,6 +4515,19 @@ struct IDOSDeparturePagingContext: Sendable {
 
 /// Converts the complete wording behind IDOS result symbols into the shared product model.
 private enum IDOSServiceInformationHTMLParser {
+    /// Reads the service symbols beside a line title, excluding action, carrier, and stop tooltips.
+    static func parseSpecifications(in html: String) -> [TransitServiceInformation] {
+        guard let specifications = RegexSupport.capture(
+            pattern: #"<p\b[^>]*\bclass="[^"]*\bspecs\b[^"]*"[^>]*>(.*?)</p>"#,
+            in: html,
+            options: [.dotMatchesLineSeparators]
+        ) else {
+            return []
+        }
+
+        return parseTitles(in: specifications)
+    }
+
     static func parseTitles(in html: String) -> [TransitServiceInformation] {
         RegexSupport.captures(
             pattern: #"\btitle="([^"]+)""#,
@@ -5064,22 +5077,9 @@ enum IDOSConnectionParser {
                 transportMode: TransitTransportMode.infer(from: "\(title) \(name)"),
                 carrier: carrier(in: lineBlock),
                 delay: delay(in: lineBlock),
-                serviceInformation: serviceInformation(in: lineBlock)
+                serviceInformation: IDOSServiceInformationHTMLParser.parseSpecifications(in: lineBlock)
             )
         }
-    }
-
-    /// Reads only the service symbols beside a line title, excluding action, carrier, and stop tooltips.
-    private static func serviceInformation(in html: String) -> [TransitServiceInformation] {
-        guard let specifications = RegexSupport.capture(
-            pattern: #"<p\b[^>]*\bclass="[^"]*\bspecs\b[^"]*"[^>]*>(.*?)</p>"#,
-            in: html,
-            options: [.dotMatchesLineSeparators]
-        ) else {
-            return []
-        }
-
-        return IDOSServiceInformationHTMLParser.parseTitles(in: specifications)
     }
 
     private static func headingBlocks(in block: String) -> [String] {
@@ -6301,6 +6301,14 @@ enum IDOSServiceDetailParser {
             return nil
         }
 
+        var serviceInformation = localizedInformation(information(in: html), language: language)
+            .map { TransitServiceInformation(text: $0) }
+        if !serviceInformation.contains(where: { $0.category == .replacementBus }) {
+            let replacementNotices = IDOSServiceInformationHTMLParser.parseSpecifications(in: html)
+                .filter { $0.category == .replacementBus }
+            serviceInformation.insert(contentsOf: replacementNotices, at: 0)
+        }
+
         let headingTitle = attribute("title", in: heading) ?? ""
         return TransitServiceDetail(
             id: id,
@@ -6314,7 +6322,7 @@ enum IDOSServiceDetailParser {
                 options: [.dotMatchesLineSeparators]
             ).map(HTMLText.clean).flatMap(nonEmpty),
             stops: stops,
-            information: localizedInformation(information(in: html), language: language),
+            serviceInformation: serviceInformation,
             shareURL: RegexSupport.capture(
                 pattern: #"\bdata-share-url="([^"]+)""#,
                 in: html

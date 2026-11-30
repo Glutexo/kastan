@@ -227,7 +227,7 @@ private struct Classifier {
     /// Applies specific passenger-facing meanings before broader carrier, route, and fallback categories.
     func classification(fallback: Category) -> Classification {
         if let rule = containsRule(
-            anyOf: "nahradni autobusova doprava", "replacement bus", "bus replacement"
+            anyOf: "nahradni autobusova doprava", "replacement bus", "bus replacement", "alternate bus service"
         ) {
             return classified(.replacementBus, by: rule)
         }

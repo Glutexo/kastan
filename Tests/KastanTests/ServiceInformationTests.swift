@@ -6,6 +6,7 @@ import Testing
 @Test func serviceInformationRecognizesPassengerFacingMeanings() {
     let examples: [(String, IDOSServiceInformation.Category)] = [
         ("Replacement bus service", .replacementBus),
+        ("alternate bus service", .replacementBus),
         ("Na lince platí tarif a přepravní podmínky vyhlášené dopravcem.", .fareConditions),
         ("Tickets of the integrated transport system are also valid.", .integratedTransportTicket),
         ("Jízdenky možno zakoupit předem na webu dopravce.", .ticketPurchase),
