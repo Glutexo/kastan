@@ -4269,6 +4269,46 @@ private func temporaryAliasFile() -> StopAliasFile {
     )) == nil)
 }
 
+@Test func detailedTrafficRestrictionsKeepProviderLinksInConnectionAndServiceDetails() throws {
+    let notice = """
+    <ul class="reset messages">
+      <li class="message-red">
+        <h3>Omezen&#237; provozu</h3>
+        <ul>
+          <li>Na trase je omezení provozu: <a href="/omezeni/25773">Sedlnice – Mošnov</a></li>
+          <li class="remarks-list__item">České dráhy, a.s.</li>
+        </ul>
+      </li>
+    </ul>
+    """
+    let url = try #require(URL(string: "https://idos.cz/vlaky/spojeni/prehled/"))
+    let link = try #require(URL(string: "https://idos.cz/omezeni/25773"))
+    let restriction = TransitConnectionInformation(
+        text: "Na trase je omezení provozu: Sedlnice – Mošnov",
+        links: [.init(label: "Sedlnice – Mošnov", url: link)]
+    )
+
+    let json = try JSONSerialization.data(withJSONObject: ["content": notice + notice])
+    let response = Data("idosCallback(".utf8) + json + Data(");".utf8)
+    let connection = try IDOSConnectionParser.details(fromDetailResponse: response, relativeTo: url)
+    #expect(connection.trafficRestrictions == [restriction])
+    #expect(connection.information == [TransitConnectionInformation(text: "České dráhy, a.s.")])
+
+    let service = try #require(IDOSServiceDetailParser.parse(
+        html: """
+        <h1 title="local train"><span>S4 (Os 3008)</span></h1>
+        <li class="item active"><strong class="name">Mošnov,Ostrava Airport</strong></li>
+        \(notice)
+        <ul class="reset line-share"></ul>
+        """,
+        id: "vlaky:0-73230-30.11.2026 16:19:00",
+        relativeTo: url
+    ))
+    #expect(service.trafficRestrictions == [restriction])
+    #expect(service.information.contains(restriction.text))
+    #expect(try JSONDecoder().decode(TransitServiceDetail.self, from: JSONEncoder().encode(service)) == service)
+}
+
 @Test func connectionFareDetailsKeepSectionsAndTheirOwnTariffsInOrder() throws {
     let html = """
     <p>Service information mentioning a different tariff</p>

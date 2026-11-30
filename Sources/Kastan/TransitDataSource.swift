@@ -548,9 +548,9 @@ public protocol TransitConnectionFareProviding: TransitDataSourceDescribing {
     ) async throws -> [TransitConnectionFare]
 }
 
-/// One note published for an entire connection, including the provider's links on specific words.
-public struct TransitConnectionInformation: Hashable, Sendable {
-    public struct Link: Hashable, Sendable {
+/// One note published for a connection or service, including the provider's links on specific words.
+public struct TransitConnectionInformation: Codable, Hashable, Sendable {
+    public struct Link: Codable, Hashable, Sendable {
         public let label: String
         public let url: URL
 
@@ -572,10 +572,16 @@ public struct TransitConnectionInformation: Hashable, Sendable {
 /// Optional details requested for the selected connection as a whole, in provider order.
 public struct TransitConnectionDetail: Equatable, Sendable {
     public let information: [TransitConnectionInformation]
+    public let trafficRestrictions: [TransitConnectionInformation]
     public let fares: [TransitConnectionFare]
 
-    public init(information: [TransitConnectionInformation] = [], fares: [TransitConnectionFare] = []) {
+    public init(
+        information: [TransitConnectionInformation] = [],
+        trafficRestrictions: [TransitConnectionInformation] = [],
+        fares: [TransitConnectionFare] = []
+    ) {
         self.information = information
+        self.trafficRestrictions = trafficRestrictions
         self.fares = fares
     }
 }

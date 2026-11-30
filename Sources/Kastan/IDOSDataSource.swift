@@ -1317,7 +1317,8 @@ public struct IDOSDataSource: IDOSClienting, TransitConnectionDetailProviding, T
                 html: html,
                 id: reference.id,
                 timetable: reference.timetable,
-                language: language
+                language: language,
+                relativeTo: try components.requiredURL
               )
         else {
             throw IDOSError.invalidResponse
@@ -4106,6 +4107,8 @@ public struct TransitServiceDetail: Codable, Equatable, Sendable {
         get { serviceInformation.map(\.text) }
         set { serviceInformation = newValue.map { TransitServiceInformation(text: $0) } }
     }
+    /// Published traffic restrictions, including links to the provider's detailed notices.
+    public var trafficRestrictions: [TransitConnectionInformation]
     public var shareURL: String?
 
     public init(
@@ -4117,6 +4120,7 @@ public struct TransitServiceDetail: Codable, Equatable, Sendable {
         date: String? = nil,
         stops: [TransitServiceStop],
         information: [String] = [],
+        trafficRestrictions: [TransitConnectionInformation] = [],
         shareURL: String? = nil
     ) {
         self.id = id
@@ -4127,6 +4131,7 @@ public struct TransitServiceDetail: Codable, Equatable, Sendable {
         self.date = date
         self.stops = stops
         serviceInformation = information.map { TransitServiceInformation(text: $0) }
+        self.trafficRestrictions = trafficRestrictions
         self.shareURL = shareURL
     }
 
@@ -4140,6 +4145,7 @@ public struct TransitServiceDetail: Codable, Equatable, Sendable {
         date: String? = nil,
         stops: [TransitServiceStop],
         serviceInformation: [TransitServiceInformation],
+        trafficRestrictions: [TransitConnectionInformation] = [],
         shareURL: String? = nil
     ) {
         self.id = id
@@ -4150,6 +4156,7 @@ public struct TransitServiceDetail: Codable, Equatable, Sendable {
         self.date = date
         self.stops = stops
         self.serviceInformation = serviceInformation
+        self.trafficRestrictions = trafficRestrictions
         self.shareURL = shareURL
     }
 
@@ -4163,6 +4170,7 @@ public struct TransitServiceDetail: Codable, Equatable, Sendable {
         case stops
         case information
         case serviceInformation
+        case trafficRestrictions
         case shareURL
     }
 
@@ -4182,6 +4190,10 @@ public struct TransitServiceDetail: Codable, Equatable, Sendable {
                 [TransitServiceInformation].self,
                 forKey: .serviceInformation
             ) ?? information.map { TransitServiceInformation(text: $0) },
+            trafficRestrictions: try container.decodeIfPresent(
+                [TransitConnectionInformation].self,
+                forKey: .trafficRestrictions
+            ) ?? [],
             shareURL: try container.decodeIfPresent(String.self, forKey: .shareURL)
         )
     }
@@ -4200,6 +4212,9 @@ public struct TransitServiceDetail: Codable, Equatable, Sendable {
         let inferred = information.map { TransitServiceInformation(text: $0) }
         if serviceInformation != inferred {
             try container.encode(serviceInformation, forKey: .serviceInformation)
+        }
+        if !trafficRestrictions.isEmpty {
+            try container.encode(trafficRestrictions, forKey: .trafficRestrictions)
         }
         try container.encodeIfPresent(shareURL, forKey: .shareURL)
     }
@@ -4541,6 +4556,53 @@ private enum IDOSServiceInformationHTMLParser {
     }
 }
 
+/// Preserves the readable wording and permitted link destinations of IDOS detail notices.
+private enum IDOSLinkedInformationHTMLParser {
+    static func note(in html: String, relativeTo url: URL) -> TransitConnectionInformation? {
+        let text = HTMLText.clean(html)
+        guard !text.isEmpty else { return nil }
+
+        let links = RegexSupport.captures(
+            pattern: #"<a\b[^>]*\shref="([^"]+)"[^>]*>(.*?)</a>"#,
+            in: html,
+            options: [.dotMatchesLineSeparators]
+        ).compactMap { match -> TransitConnectionInformation.Link? in
+            let label = HTMLText.clean(match[1])
+            guard !label.isEmpty,
+                  let link = URL(string: HTMLText.decodeEntities(match[0]), relativeTo: url)?.absoluteURL,
+                  let scheme = link.scheme?.lowercased(),
+                  ["http", "https", "mailto", "tel"].contains(scheme)
+            else { return nil }
+            return TransitConnectionInformation.Link(label: label, url: link)
+        }
+        return TransitConnectionInformation(text: text, links: links)
+    }
+
+    static func trafficRestrictions(in html: String, relativeTo url: URL) -> [TransitConnectionInformation] {
+        let blocks = RegexSupport.captures(
+            pattern: #"<li\b[^>]*class="[^"]*\bmessage-red(?=\s|")[^"]*"[^>]*>\s*<h3\b[^>]*>(.*?)</h3>\s*<ul\b[^>]*>(.*?)</ul>"#,
+            in: html,
+            options: [.dotMatchesLineSeparators]
+        )
+        var seen = Set<TransitConnectionInformation>()
+        return blocks.flatMap { block -> [TransitConnectionInformation] in
+            let heading = TransitServiceInformation(text: HTMLText.clean(block[0]))
+            return RegexSupport.captures(
+                pattern: #"<li\s*>(.*?)</li>"#,
+                in: block[1],
+                options: [.dotMatchesLineSeparators]
+            ).compactMap(\.first).compactMap { item in
+                guard let notice = note(in: item, relativeTo: url),
+                      heading.category == .trafficRestriction ||
+                        TransitServiceInformation(text: notice.text).category == .trafficRestriction,
+                      seen.insert(notice).inserted
+                else { return nil }
+                return notice
+            }
+        }
+    }
+}
+
 enum IDOSConnectionParser {
     private struct LegIdentity {
         let serviceID: String?
@@ -4875,23 +4937,10 @@ enum IDOSConnectionParser {
             in: html,
             options: [.dotMatchesLineSeparators]
         ).compactMap(\.first).compactMap { item -> TransitConnectionInformation? in
-            let text = HTMLText.clean(item)
-            guard !text.isEmpty else { return nil }
-            let links = RegexSupport.captures(
-                pattern: #"<a\b[^>]*\shref="([^"]+)"[^>]*>(.*?)</a>"#,
-                in: item,
-                options: [.dotMatchesLineSeparators]
-            ).compactMap { match -> TransitConnectionInformation.Link? in
-                let label = HTMLText.clean(match[1])
-                guard !label.isEmpty,
-                      let link = URL(string: HTMLText.decodeEntities(match[0]), relativeTo: url)?.absoluteURL,
-                      let scheme = link.scheme?.lowercased(),
-                      ["http", "https", "mailto", "tel"].contains(scheme)
-                else { return nil }
-                return TransitConnectionInformation.Link(label: label, url: link)
-            }
-            let remark = TransitConnectionInformation(text: text, links: links)
-            return seen.insert(remark).inserted ? remark : nil
+            guard let remark = IDOSLinkedInformationHTMLParser.note(in: item, relativeTo: url),
+                  seen.insert(remark).inserted
+            else { return nil }
+            return remark
         }
 
         let items = RegexSupport.captures(
@@ -4909,7 +4958,11 @@ enum IDOSConnectionParser {
             let tariffs = cells.dropFirst().filter { !$0.isEmpty }
             return tariffs.isEmpty ? nil : TransitConnectionFare(section: section, tariffs: tariffs)
         }
-        return TransitConnectionDetail(information: information, fares: fares)
+        return TransitConnectionDetail(
+            information: information,
+            trafficRestrictions: IDOSLinkedInformationHTMLParser.trafficRestrictions(in: html, relativeTo: url),
+            fares: fares
+        )
     }
 
     private static func connectionResult(from html: String) -> [String: Any]? {
@@ -6241,7 +6294,8 @@ enum IDOSServiceDetailParser {
         html: String,
         id: String,
         timetable: TransitTimetable = .defaultTimetable,
-        language: TransitLanguage? = nil
+        language: TransitLanguage? = nil,
+        relativeTo url: URL = URL(string: "https://idos.cz")!
     ) -> TransitServiceDetail? {
         guard let heading = RegexSupport.capture(
             pattern: #"(<h1\b.*?</h1>)"#,
@@ -6339,6 +6393,7 @@ enum IDOSServiceDetailParser {
             ).map(HTMLText.clean).flatMap(nonEmpty),
             stops: stops,
             serviceInformation: serviceInformation,
+            trafficRestrictions: IDOSLinkedInformationHTMLParser.trafficRestrictions(in: html, relativeTo: url),
             shareURL: RegexSupport.capture(
                 pattern: #"\bdata-share-url="([^"]+)""#,
                 in: html
