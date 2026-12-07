@@ -4290,7 +4290,14 @@ private func temporaryAliasFile() -> StopAliasFile {
 
     let json = try JSONSerialization.data(withJSONObject: ["content": notice + notice])
     let response = Data("idosCallback(".utf8) + json + Data(");".utf8)
-    let connection = try IDOSConnectionParser.details(fromDetailResponse: response, relativeTo: url)
+    let itinerary = TransitConnection(
+        timetableIdentifier: "vlaky", id: "81", departureTime: "19:02", departureStation: "Frýdek-Místek",
+        arrivalTime: "19:54", arrivalStation: "Veřovice", duration: "52 min", legs: []
+    )
+    let connection = try IDOSConnectionParser.details(
+        fromDetailResponse: response, relativeTo: url, connection: itinerary
+    )
+    #expect(connection.connection == itinerary)
     #expect(connection.trafficRestrictions == [restriction])
     #expect(connection.information == [TransitConnectionInformation(text: "České dráhy, a.s.")])
 

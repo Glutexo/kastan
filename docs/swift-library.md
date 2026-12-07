@@ -285,7 +285,9 @@ sections and their tariff descriptions in itinerary order. IDOS loads these indi
 connection details behind its permanent link. An empty array indicates that no fare sections were published.
 A provider conforming to `TransitConnectionDetailProviding` can return connection-wide remarks and fares in one
 `connectionDetail(for:timetable:language:)` request. The remarks retain the provider's text and link labels in
-the published order, including carrier contacts and any journey-wide notices.
+the published order, including carrier contacts and any journey-wide notices. For a permanent IDOS link,
+`TransitConnectionDetail.connection` contains the resolved itinerary when available, with its stops, times,
+and legs.
 Both `TransitConnectionDetail.trafficRestrictions` and `TransitServiceDetail.trafficRestrictions` retain
 the published restriction descriptions with their links to further information.
 A provider conforming to `TransitServiceFareProviding` can also return basic fares for the boarded segment of a

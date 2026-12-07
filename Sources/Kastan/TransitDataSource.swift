@@ -569,8 +569,10 @@ public struct TransitConnectionInformation: Codable, Hashable, Sendable {
     }
 }
 
-/// Optional details requested for the selected connection as a whole, in provider order.
+/// The selected itinerary and its optional details in provider order.
 public struct TransitConnectionDetail: Equatable, Sendable {
+    /// The itinerary resolved from the detail link, when the provider supplies it.
+    public let connection: TransitConnection?
     public let information: [TransitConnectionInformation]
     public let trafficRestrictions: [TransitConnectionInformation]
     public let fares: [TransitConnectionFare]
@@ -578,8 +580,10 @@ public struct TransitConnectionDetail: Equatable, Sendable {
     public init(
         information: [TransitConnectionInformation] = [],
         trafficRestrictions: [TransitConnectionInformation] = [],
-        fares: [TransitConnectionFare] = []
+        fares: [TransitConnectionFare] = [],
+        connection: TransitConnection? = nil
     ) {
+        self.connection = connection
         self.information = information
         self.trafficRestrictions = trafficRestrictions
         self.fares = fares

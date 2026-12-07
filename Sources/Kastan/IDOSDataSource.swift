@@ -895,7 +895,9 @@ public struct IDOSDataSource: IDOSClienting, TransitConnectionDetailProviding, T
         request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Self.formURLEncodedData(form)
         let detail = try await data(for: request, expecting: .javaScript, referer: permalink)
-        return try IDOSConnectionParser.details(fromDetailResponse: detail, relativeTo: permalink)
+        let connectionID = form.first { $0.name == "connId" }?.value
+        let itinerary = IDOSConnectionParser.parse(html: html, timetable: timetable).first { $0.id == connectionID }
+        return try IDOSConnectionParser.details(fromDetailResponse: detail, relativeTo: permalink, connection: itinerary)
     }
 
     /// Searches the exact boarded segment and uses only the basic fare of the selected run.
@@ -4922,7 +4924,9 @@ enum IDOSConnectionParser {
     }
 
     /// Reads the notes and fares published for the whole itinerary in the same detail response.
-    static func details(fromDetailResponse data: Data, relativeTo url: URL) throws -> TransitConnectionDetail {
+    static func details(
+        fromDetailResponse data: Data, relativeTo url: URL, connection: TransitConnection? = nil
+    ) throws -> TransitConnectionDetail {
         let json = try IDOSJSONP.decodePayload(from: data)
         guard let object = try JSONSerialization.jsonObject(with: json) as? [String: Any],
               object["hasError"] as? Bool != true,
@@ -4961,7 +4965,8 @@ enum IDOSConnectionParser {
         return TransitConnectionDetail(
             information: information,
             trafficRestrictions: IDOSLinkedInformationHTMLParser.trafficRestrictions(in: html, relativeTo: url),
-            fares: fares
+            fares: fares,
+            connection: connection
         )
     }
 
