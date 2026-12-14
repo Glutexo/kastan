@@ -310,6 +310,10 @@ low-floor vehicles, tickets and reservations, operating calendars, restrictions,
 instructions, and carriers. Warning headings use `passengerWarning`, and instructions to book stops marked with
 a phone symbol use `stopBooking`. Unrecognized text remains in the `general` category.
 
+Tariff headings use `tariffMeasures` (🎫) and zone descriptions use `tariffZones` (🗺️).
+`TransitServiceInformation.groups(in:)` groups a heading with all immediately following zone descriptions.
+Each group preserves the original indices. Other notes and standalone zone descriptions form individual groups.
+
 Create a `TransitPlaceSelection` from a chosen `TransitSuggestion` and pass it as `fromSelection`, `toSelection`,
 `stationSelection`, or the corresponding element of `viaSelections` when the query must target that exact IDOS
 object. The selection retains both the source and the timetable in which its opaque identifier is valid; IDOS

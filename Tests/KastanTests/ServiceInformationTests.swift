@@ -8,6 +8,10 @@ import Testing
         ("Replacement bus service", .replacementBus),
         ("alternate bus service", .replacementBus),
         ("Na lince platí tarif a přepravní podmínky vyhlášené dopravcem.", .fareConditions),
+        ("TARIFNÍ OPATŘENÍ:", .tariffMeasures),
+        ("Tariff measures", .tariffMeasures),
+        ("Mezi zastávkami A a B se nachází tarifní zóna 51 (3 km).", .tariffZones),
+        ("Between stops A and B there are fare zones 1-2 (5 km).", .tariffZones),
         ("Tickets of the integrated transport system are also valid.", .integratedTransportTicket),
         ("Jízdenky možno zakoupit předem na webu dopravce.", .ticketPurchase),
         ("Cancellation policy applies.", .cancellationPolicy),
@@ -269,11 +273,27 @@ import Testing
     #expect(legacyDeparture.serviceInformation.isEmpty)
 }
 
+/// Only consecutive zone notes belong to the heading, even when IDOS supplies several sections.
+@Test func serviceInformationGroupsTariffZonesWithoutChangingSourceIndices() {
+    let heading = TransitServiceInformation(text: "TARIFNÍ OPATŘENÍ:")
+    let zones = TransitServiceInformation(text: "Mezi zastávkami Ostrava,Hrabůvka,Benzina a Frýdek-Místek,Místek,Anenská se nacházejí tarifní zóny 1-2 (5 km), tarifní zóny 2-18-51 (2 km), tarifní zóna 51 (3 km), tarifní zóny 50-51 (2 km) a tarifní zóna 50 (1 km).")
+    let other = TransitServiceInformation(text: "linka 985 [ODIS]")
+    let notes = [zones, heading, zones, zones, other, heading, other, heading]
+    let groups = TransitServiceInformation.groups(in: notes)
+
+    #expect(zones.category == .tariffZones)
+    #expect(groups.map(\.indices) == [0..<1, 1..<4, 4..<5, 5..<6, 6..<7, 7..<8])
+    #expect(Array(groups.joined()) == notes)
+    #expect(TransitServiceInformation.groups(in: []).isEmpty)
+}
+
 /// Keeps every public category paired with the stable visual marker used by the CLI and macOS app.
 @Test func everyServiceInformationCategoryHasItsProductSymbol() {
     let expected: [(IDOSServiceInformation.Category, String)] = [
         (.replacementBus, "🚌"),
         (.fareConditions, "🎫"),
+        (.tariffMeasures, "🎫"),
+        (.tariffZones, "🗺️"),
         (.integratedTransportTicket, "🎟️"),
         (.ticketPurchase, "🎫"),
         (.cancellationPolicy, "↩️"),

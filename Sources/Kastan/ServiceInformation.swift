@@ -34,6 +34,24 @@ public struct TransitServiceInformation: Codable, Equatable, Sendable {
         "\(symbol) \(text)"
     }
 
+    /// Keeps consecutive zone descriptions under their tariff heading. Slices retain the original
+    /// indices so links to individual notes still identify the corresponding provider text.
+    public static func groups(in notes: [Self]) -> [ArraySlice<Self>] {
+        var groups: [ArraySlice<Self>] = []
+        var start = notes.startIndex
+        while start < notes.endIndex {
+            var end = start + 1
+            if notes[start].category == .tariffMeasures {
+                while end < notes.endIndex, notes[end].category == .tariffZones {
+                    end += 1
+                }
+            }
+            groups.append(notes[start..<end])
+            start = end
+        }
+        return groups
+    }
+
     /// Exposes the concrete text rule that selected the passenger-facing meaning.
     ///
     /// The rule is computed from the retained source text, so encoded results remain compatible while diagnostic
@@ -74,6 +92,8 @@ public struct TransitServiceInformation: Codable, Equatable, Sendable {
     public enum Category: String, CaseIterable, Codable, Equatable, Hashable, Sendable {
         case replacementBus
         case fareConditions
+        case tariffMeasures
+        case tariffZones
         case integratedTransportTicket
         case ticketPurchase
         case cancellationPolicy
@@ -119,8 +139,10 @@ public struct TransitServiceInformation: Codable, Equatable, Sendable {
             switch self {
             case .replacementBus:
                 return "🚌"
-            case .fareConditions, .ticketPurchase:
+            case .fareConditions, .tariffMeasures, .ticketPurchase:
                 return "🎫"
+            case .tariffZones:
+                return "🗺️"
             case .integratedTransportTicket:
                 return "🎟️"
             case .cancellationPolicy:
@@ -230,6 +252,17 @@ private struct Classifier {
             anyOf: "nahradni autobusova doprava", "replacement bus", "bus replacement", "alternate bus service"
         ) {
             return classified(.replacementBus, by: rule)
+        }
+
+        // Stop names in a zone breakdown can look like route or carrier information.
+        if let rule = normalizedPatternRule(#"^\s*(?:tarifni\s+opatreni|(?:fare|tariff)\s+measures)\s*:?\s*$"#) {
+            return classified(.tariffMeasures, by: rule)
+        }
+        if let rule = all(
+            startsWithRule(anyOf: "mezi zastavkami ", "between stops ", "between the stops "),
+            normalizedPatternRule(#"\b(?:tarifni\s+zon[ay]|(?:fare|tariff)\s+zones?)\b"#)
+        ) {
+            return classified(.tariffZones, by: rule)
         }
 
         // Keep carrier legal forms from overriding information whose subject is the applicable fare.
