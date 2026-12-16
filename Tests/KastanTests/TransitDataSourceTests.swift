@@ -1,7 +1,6 @@
 import Foundation
 @testable import Kastan
 import Testing
-@testable import KastanCLI
 
 /// Applies the provider invariants every concrete data-source test suite can reuse.
 func expectTransitDataSourceContract(
@@ -546,103 +545,6 @@ func expectTransitDataSourceContract(
     #expect(municipalResult.dataSourceID == municipalPage.dataSourceID)
     #expect(regionalResult.dataSourceID == regionalPage.dataSourceID)
     #expect(municipalResult.dataSourceID != regionalResult.dataSourceID)
-}
-
-/// Proves that the CLI consumes a provider-owned timetable catalog and suggestions through the neutral contract.
-@Test func commandRunnerUsesACustomTransitDataSourceCatalogAndSuggestions() async throws {
-    let source = MunicipalTransitDataSource()
-    let runner = CommandRunner(
-        dataSource: source,
-        preferredLanguageIdentifiers: ["en"],
-        environment: [:]
-    )
-
-    let timetablesOutput = await runner.output(for: ["timetables", "--format", "json"])
-    let timetables = try JSONDecoder().decode(
-        TimetablesEnvelope.self,
-        from: Data(timetablesOutput.utf8)
-    )
-
-    #expect(timetables.timetables == source.timetables)
-
-    let suggestionsOutput = await runner.output(
-        for: [
-            "suggest", "River", "--timetable", "metro", "--limit", "1", "--format", "json",
-        ]
-    )
-    let suggestions = try JSONDecoder().decode(
-        SuggestionsEnvelope.self,
-        from: Data(suggestionsOutput.utf8)
-    )
-
-    #expect(suggestions.query == "River")
-    #expect(suggestions.timetable == MunicipalTransitDataSource.metro)
-    #expect(suggestions.suggestions == [MunicipalTransitDataSource.riverMarket])
-}
-
-/// Resolves persisted alias identity through the active catalog after a provider renames its display label.
-@Test func commandRunnerRefreshesAnAliasTimetableFromTheActiveProviderCatalog() async throws {
-    let aliasFile = transitAliasFile()
-    var database = StopAliasDatabase()
-    let persistedMetro = TransitTimetable(
-        dataSourceID: MunicipalTransitDataSource.sourceID,
-        identifier: MunicipalTransitDataSource.metro.identifier,
-        displayName: "Old Metro Name"
-    )
-    try database.upsert(StopAlias(name: "home", station: "River Market", timetable: persistedMetro))
-    try database.upsert(StopAlias(name: "work", station: "Museum", timetable: persistedMetro))
-    try aliasFile.save(database)
-    let runner = CommandRunner(
-        dataSource: MunicipalTransitDataSource(),
-        aliasFile: aliasFile,
-        preferredLanguageIdentifiers: ["en"],
-        environment: [:]
-    )
-
-    let output = await runner.output(
-        for: ["connections", "--from", "home", "--to", "work", "--limit", "1", "--format", "json"]
-    )
-
-    #expect(!output.contains("❌"))
-    #expect(output.contains("Metro Network"))
-}
-
-/// Refuses to route a persisted alias from another provider through a colliding local identifier.
-@Test func commandRunnerRejectsAnAliasOwnedByAnotherProvider() async throws {
-    let aliasFile = transitAliasFile()
-    var database = StopAliasDatabase()
-    try database.upsert(StopAlias(
-        name: "home",
-        station: "River Market",
-        timetable: TransitTimetable(slug: "metro", displayName: "Foreign Metro")
-    ))
-    try aliasFile.save(database)
-    let runner = CommandRunner(
-        dataSource: MunicipalTransitDataSource(),
-        aliasFile: aliasFile,
-        preferredLanguageIdentifiers: ["en"],
-        environment: [:]
-    )
-
-    let output = await runner.output(
-        for: ["connections", "--from", "home", "--to", "Museum", "--limit", "1"]
-    )
-
-    #expect(output.contains("Transit value belongs to data source idos, not municipal."))
-}
-
-/// Prevents an opaque identifier reused by another provider from receiving an unrelated IDOS catalog name.
-@Test func cliLocalizesKnownTimetableIdentifiersOnlyForIDOS() {
-    let providerTimetable = TransitTimetable(
-        dataSourceID: "municipal",
-        identifier: "vlaky",
-        displayName: "Municipal Rail"
-    )
-    let idosTimetable = TransitTimetable(slug: "vlaky", displayName: "Trains")
-
-    #expect(Localization(language: .english).timetableName(providerTimetable) == "Municipal Rail")
-    #expect(Localization(language: .czech).timetableName(providerTimetable) == "Municipal Rail")
-    #expect(Localization(language: .czech).timetableName(idosTimetable) == "Vlaky")
 }
 
 /// Lets each provider round-trip private, strongly typed pagination state without publishing its representation.
@@ -1603,22 +1505,6 @@ func expectTransitDataSourceContract(
     }
 }
 
-/// Converts documented CLI values semantically while leaving unrecognized legacy strings to the selected source.
-@Test func cliAddsSemanticDateAndTimeWithoutRejectingLegacyProviderInput() {
-    #expect(
-        CLITransitRequestFormatting.serviceDate(from: "7.9.2026") ==
-            TransitDate(year: 2026, month: 9, day: 7)
-    )
-    #expect(
-        CLITransitRequestFormatting.serviceDate(from: "2026-09-07") ==
-            TransitDate(year: 2026, month: 9, day: 7)
-    )
-    #expect(CLITransitRequestFormatting.serviceDate(from: "31.2.2026") == nil)
-    #expect(CLITransitRequestFormatting.serviceDate(from: "tomorrow") == nil)
-    #expect(CLITransitRequestFormatting.serviceTime(from: "5:04") == TransitTime(hour: 5, minute: 4))
-    #expect(CLITransitRequestFormatting.serviceTime(from: "24:00") == nil)
-}
-
 /// A provider outside the built-in ecosystem used to exercise provider-neutral composition.
 private struct MunicipalTransitDataSource: TransitDataSource {
     static let sourceID: TransitDataSourceID = "municipal"
@@ -1813,24 +1699,6 @@ private struct MisownedTimetableDataSource: TransitDataSource {
     )
     let defaultTimetable: TransitTimetable
     let timetables: [TransitTimetable]
-}
-
-/// Decodes the public timetable result shape emitted by the command runner.
-private struct TimetablesEnvelope: Decodable {
-    let timetables: [TransitTimetable]
-}
-
-/// Decodes the public suggestion result shape emitted by the command runner.
-private struct SuggestionsEnvelope: Decodable {
-    let query: String
-    let timetable: TransitTimetable
-    let suggestions: [TransitSuggestion]
-}
-
-private func transitAliasFile() -> StopAliasFile {
-    StopAliasFile(fileURL: FileManager.default.temporaryDirectory
-        .appendingPathComponent("kastan-transit-source-tests-\(UUID().uuidString)")
-        .appendingPathComponent("aliases.json"))
 }
 
 /// Models a client written against the original protocol before provider descriptors existed.

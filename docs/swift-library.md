@@ -7,18 +7,18 @@ Swift 6.3 or newer and declares macOS 12 as its minimum Apple-platform deploymen
 
 ## Package Dependency
 
-Depend on the latest compatible `0.10.x` release:
+Use this dependency to accept compatible `0.11.x` releases.
 
 ```swift
 dependencies: [
     .package(
         url: "https://github.com/Glutexo/kastan.git",
-        .upToNextMinor(from: "0.10.0")
+        .upToNextMinor(from: "0.11.0")
     ),
 ]
 ```
 
-Add the library product to a target:
+Add the library product to your target.
 
 ```swift
 .target(
@@ -29,12 +29,23 @@ Add the library product to a target:
 )
 ```
 
-For a local checkout, build and test it with Swift Package Manager:
+To build and test a local checkout, run these commands from the package root.
 
 ```sh
 swift build
 swift test
 ```
+
+## Upgrading from 0.10.x
+
+Version 0.11.0 exports only the `Kastan` library. Its Swift API is unchanged from 0.10.9.
+Keep `import Kastan` and your existing product dependency. If your version range stops before
+0.11.0, update it as shown above and resolve the package again.
+
+The `kastan` executable has moved to [kastan-cli](https://github.com/Glutexo/kastan-cli).
+If you ran `swift run kastan` here, run `swift run kastan-cli` in that repository instead.
+For the [macOS app](https://github.com/Glutexo/kastan-macos) and
+[MCP server](https://github.com/Glutexo/kastan-mcp), use their own repositories and releases.
 
 ## Example
 

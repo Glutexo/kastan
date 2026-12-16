@@ -9,6 +9,10 @@ local fixtures and test doubles, so it remains suitable for development and pull
 make test
 ```
 
+CI checks that the package exports only the `Kastan` library and runs the same tests on macOS.
+The manual CI workflow also offers an Intel runner when Apple Silicon runners are busy.
+Each application runs its own tests in its repository.
+
 ## Live IDOS contract tests
 
 Run the opt-in smoke suite when you need to verify that Kaštan still communicates with and parses the current IDOS
