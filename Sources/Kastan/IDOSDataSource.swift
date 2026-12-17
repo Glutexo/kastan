@@ -6332,7 +6332,7 @@ enum IDOSServiceDetailParser {
             }
 
             let tariffZoneTitles = [
-                "tariff zone", "tarifní pásmo", "tarifní zóna", "tar. pásmo",
+                "tariff zone", "tarifní pásmo", "tarifní zóna", "tar. pásmo", "zóna", "zone",
             ]
             let platformTitles = ["platform", "nástupiště", "stanoviště"]
             let trackTitles = ["track", "kolej"]

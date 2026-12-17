@@ -308,6 +308,9 @@ and the civil date at the boarding stop. IDOS prices the direct result for that 
 `TransitServiceDetail.stops` retains each published arrival time, departure time, and distance independently.
 Stops that publish only a departure, as urban timetables often do, keep that time available in route displays and
 when resolving a calendar or PDF export.
+For service stops, IDOS labels such as `zóna` and `zone` identify the `tariffZone` field.
+Kaštan preserves the published value (for example, `1-2`) and keeps transfer information in `notes`.
+An empty zone has no value and adds no stop note.
 
 `TransitServiceDetail.information` preserves every original IDOS information line as a writable compatibility view.
 If IDOS lists replacement bus service in the route header alone, that notice is retained as well.

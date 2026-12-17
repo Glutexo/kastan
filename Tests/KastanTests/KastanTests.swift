@@ -1869,6 +1869,37 @@ func serviceDetailReadsReplacementBusFromItsHeaderWhenAFullRemarkIsMissing(hasRe
     #expect(stop.notes == ["Omezení provozu", "přestup na Metro"])
 }
 
+@Test(arguments: ["zóna", "zone"])
+func serviceDetailParserKeepsODISZoneValuesSeparateFromStopNotes(title: String) throws {
+    let html = """
+    <h1><span>Bus</span></h1>
+    <ul class="reset line-itinerary">
+      <li class="item">
+        <strong class="name">Svinov,nádraží</strong>
+        <span title="přestup na vlak">õ</span>
+        <span class="fixed-codes">
+          <span title="nástupiště">N1</span>
+          <span title="\(title)">1-2</span>
+        </span>
+      </li>
+      <li class="item">
+        <strong class="name">Další zastávka</strong>
+        <span title="\(title)"></span>
+      </li>
+    </ul>
+    """
+    let detail = try #require(IDOSServiceDetailParser.parse(
+        html: html, id: "odis:2-6919-17.12.2026 14:53:00"
+    ))
+    let stop = try #require(detail.stops.first)
+    #expect(stop.tariffZone == "1-2")
+    #expect(stop.platform == "N1")
+    #expect(stop.notes == ["přestup na vlak"])
+    let empty = try #require(detail.stops.last)
+    #expect(empty.tariffZone == nil)
+    #expect(empty.notes.isEmpty)
+}
+
 @Test func connectionFareDetailUsesTheCurrentIDOfThePermanentLink() throws {
     let html = """
     <script>var connResult = new Conn.ConnResult(params, null, {
